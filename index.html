@@ -249,11 +249,37 @@ function field(k,l,i=p,short=false){let v=esc(rec(i)[k]);if(reader||both()&&t===
 $('main').oninput=e=>{let a=e.target.dataset;if(a.key){rec(a.i)[a.key]=e.target.value;save()}}
 function photos(k,i=p,limit=3,read=false){let s='',next='';for(let j=0;j<limit;j++){let id=y+'-'+i+'-'+k+'-'+j;if(pics[id])s+='<div class="thumb">'+btn(img(pics[id]),"zoom('"+id+"')")+(read?'':btn('×',"del('"+id+"')",'remove'))+'</div>';else if(!next)next=id}return '<div class="shots">'+s+(next&&!read?btn(cam+' 사진 추가',"pick('"+next+"')",'outline'):'')+'</div>'}
 function zoom(id){modal(img(pics[id]))}
-const ink=j=>'hsl('+((95+j*137)%360)+' 35% 36%)';function graph(ids){let s='<svg viewBox="0 0 600 122" class="graph" aria-label="월별 감정 그래프">'+colors.map((c,j)=>'<path d="M20 '+(90-j*20)+'h560" stroke="#deded5"/>').join('')+months.map(n=>'<text text-anchor="middle" x="'+(n*50-25)+'" y="117">'+n+'월</text>').join('');ids.forEach((i,j)=>{let pts='',dots='';for(let n of months){let a=rec(i)['mood'+n];if(!a)continue;let x=n*50-25,h=110-a*20;pts+=x+','+h+' ';dots+='<circle cx="'+x+'" cy="'+h+'" r="'+(j?4:6)+'" fill="'+colors[a-1]+'" stroke="'+ink(j)+'"/>'}s+='<polyline points="'+pts+'" stroke="'+ink(j)+'" stroke-width="2" fill="none" '+(j?'stroke-dasharray="6 4"':'')+'/>'+dots});return s+'</svg>'}
+const ink=j=>'hsl('+((95+j*137)%360)+' 35% 36%)';
+function moodValue(value){const a=Number(value);return Number.isInteger(a)&&a>=1&&a<=5?a:0}
+function monthMood(i,n){
+ const r=rec(i),explicit=moodValue(r['mood'+n]);
+ if(explicit)return {value:explicit,source:'month'};
+ const selected=Object.entries(r).filter(([k,v])=>new RegExp('^feele'+n+'_\\d+$').test(k)&&moodValue(v)).map(([,v])=>moodValue(v));
+ return selected.length?{value:selected.reduce((a,b)=>a+b,0)/selected.length,source:'events'}:null;
+}
+function graph(ids){
+ const guide=colors.map((c,j)=>'<line x1="25" y1="'+(106-j*22)+'" x2="575" y2="'+(106-j*22)+'" stroke="currentColor" opacity=".18" stroke-width="1"/>').join('');
+ const labels=months.map(n=>'<text text-anchor="middle" x="'+(n*50-25)+'" y="136">'+n+'월</text>').join('');
+ let series='',any=false,derived=false;
+ ids.forEach((i,j)=>{
+  let pts=[],dots='';
+  for(const n of months){
+   const a=monthMood(i,n);if(!a)continue;any=true;derived||=a.source==='events';
+   const x=n*50-25,h=128-a.value*22,marker=a.source==='events'?'fill="var(--bg,#fff)" stroke-width="2.5"':'fill="'+colors[Math.round(a.value)-1]+'" stroke-width="1.5"';
+   pts.push(x+','+h);
+   dots+='<circle cx="'+x+'" cy="'+h+'" r="'+(j?6:7)+'" '+marker+' stroke="'+ink(j)+'"><title>'+esc(members()[i])+' '+n+'월 · '+(a.source==='events'?'사건 감정 평균 '+a.value.toFixed(1):feel[a.value-1])+'</title></circle>';
+  }
+  if(pts.length>1)series+='<polyline points="'+pts.join(' ')+'" stroke="'+ink(j)+'" stroke-width="2.5" fill="none" '+(j?'stroke-dasharray="6 4"':'')+'/>';
+  series+=dots;
+ });
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 146" width="600" height="146" class="graph" role="img" aria-label="월별 감정 그래프" style="display:block;width:100%;height:auto;aspect-ratio:600/146;overflow:visible">'+guide+labels+series+'</svg>'+
+ (any?(derived?'<small class="mood-graph-note">● 월별 기분　○ 사건별 감정 평균 (월별 기분 미입력 시)</small>':''):'<small class="mood-graph-note">월별 기분 또는 기억에 남는 일의 감정을 선택하면 표시</small>');
+}
+
 function palette(key,title,i,read){
- let a=rec(i)[key]
+ let a=moodValue(rec(i)[key])
  if(read)return a?'<span class="flex"><i class="dot" style="background:'+colors[a-1]+'"></i><small>'+feel[a-1]+'</small></span>':''
- return '<span class="mood">'+colors.map((c,j)=>'<button type="button" aria-label="'+title+' · '+feel[j]+'" aria-pressed="'+(a===j+1)+'" title="'+feel[j]+'" style="background:'+c+'" class="'+(a===j+1?'on':'')+'" onclick="mood(&quot;'+key+'&quot;,'+(j+1)+')"></button>').join('')+'<small>'+(feel[a-1]||'')+'</small></span>'
+ return '<span class="mood">'+colors.map((c,j)=>'<button type="button" aria-label="'+title+' · '+feel[j]+'" aria-pressed="'+(a===j+1)+'" title="'+feel[j]+'" style="background:'+c+'" class="'+(a===j+1?'on':'')+'" onclick="mood(&quot;'+key+'&quot;,'+(j+1)+','+i+')"></button>').join('')+'<small>'+(feel[a-1]||'')+'</small></span>'
 }
 function month(n,i,read){
  let count=rec(i)['count'+n]||3
@@ -269,7 +295,7 @@ function month(n,i,read){
  return s+(read?'':btn('＋ 기억에 남는 일 추가','more()','add'))+'</section>'
 }
 function more(){let k='count'+m;rec()[k]=(rec()[k]||3)+1;save();render();let a=document.querySelectorAll('.memory input');a[a.length-1].focus({preventScroll:true});a[a.length-1].scrollIntoView({block:'center'})}
-function mood(k,a){rec()[k]=rec()[k]===a?0:a;save();render()}
+function mood(k,a,i=p){if(i!==p||!ids().includes(i))return;const r=rec(i);r[k]=moodValue(r[k])===a?0:a;save();render()}
 const fields=(ls,k,i)=>ls.map((l,j)=>field(k+j,l,i)).join('')
 function priorSource(i){
  const previous=D[(y-1)+'-'+i]||{}
